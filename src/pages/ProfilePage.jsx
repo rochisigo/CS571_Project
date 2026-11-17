@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Alert from 'react-bootstrap/Alert'
 import Button from 'react-bootstrap/Button'
 import Card from 'react-bootstrap/Card'
@@ -16,6 +16,9 @@ import {
   convertUnits,
   targetWeightError,
 } from '../utils/calories'
+import { ProgressBar } from 'react-bootstrap'
+
+const key = import.meta.env.VITE_USDA_API_KEY;
 
 const STORAGE_KEY = 'calorieTracker.profile'
 
@@ -49,6 +52,18 @@ function loadSaved() {
     return JSON.parse(localStorage.getItem(STORAGE_KEY))
   } catch {
     return null
+  }
+}
+
+const callDatabase = async () => {
+  try {
+    const res = await fetch(
+      `https://api.nal.usda.gov/fdc/v1/foods/list?api_key=${key}`
+    )
+    if (!res.ok) throw new Error(`Request failed: ${res.status}`)
+    console.log(await res.json())
+  } catch (error) {
+    console.error('Food API request failed:', error)
   }
 }
 
@@ -444,7 +459,7 @@ function ProfilePage() {
           </Col>
 
           <Col lg={5}>
-            <div className="results-sticky">
+            <div>
               <Results plan={plan} isStale={isStale} />
             </div>
           </Col>
@@ -519,15 +534,15 @@ function Results({ plan, isStale }) {
 
         <h3 className="h6">Suggested macros</h3>
         <ListGroup className="mb-3">
-          <ListGroup.Item className="d-flex justify-content-between">
+          <ListGroup.Item variant="primary" className="d-flex justify-content-between">
             <span>Protein</span>
             <span>{plan.macros.protein} g</span>
           </ListGroup.Item>
-          <ListGroup.Item className="d-flex justify-content-between">
+          <ListGroup.Item variant="warning" className="d-flex justify-content-between">
             <span>Carbs</span>
             <span>{plan.macros.carbs} g</span>
           </ListGroup.Item>
-          <ListGroup.Item className="d-flex justify-content-between">
+          <ListGroup.Item variant="success" className="d-flex justify-content-between">
             <span>Fat</span>
             <span>{plan.macros.fat} g</span>
           </ListGroup.Item>
@@ -536,7 +551,33 @@ function Results({ plan, isStale }) {
         <p className="text-muted small mb-0">
           Estimated with the {plan.formula} formula. These are estimates, not medical advice.
         </p>
+
+        <h3 className="h6">Macro Fulfillment</h3>
+
+        <div>
+          <p style={{marginBottom: 5, marginTop: 5}}>Calories</p>
+          <ProgressBar variant="danger" now={15} />
+        </div>
+
+        <div>
+          <p style={{marginBottom: 5, marginTop: 5}}>Protein</p>
+          <ProgressBar variant="info" now={39} />
+        </div>
+
+        <div>
+          <p style={{marginBottom: 5, marginTop: 5}}>Carbs</p>
+          <ProgressBar variant="warning" now={28} />
+        </div>
+
+        <div>
+          <p style={{marginBottom: 5, marginTop: 5}}>Fat</p>
+          <ProgressBar variant="success" now={10} />
+        </div>
       </Card.Body>
+
+      <Button type="button" variant="outline-secondary" onClick={callDatabase}>
+        Test Call to Database
+      </Button>
     </Card>
   )
 }

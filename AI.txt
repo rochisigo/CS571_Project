@@ -1,0 +1,8 @@
+This text file describes the AI use in the project. 
+
+AI was used for about 40% of our project. This included building the project architecture, finding bugs and 
+some styling. We had it set up, for example, different cards and the margins to style the page for us. 
+
+Once the architecture and styling was formatted to our liking, we then went in to implement a lot of the 
+logic in the project, things such as function calls. If there was a bug, we used AI to help diagnose
+the issue to easily fix it. 
