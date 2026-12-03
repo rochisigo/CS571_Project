@@ -118,9 +118,14 @@ export function calculatePlan(form) {
   target = roundTo(target, 10)
 
   // Simple starting split: protein by body weight, 25% of calories from fat, the rest carbs.
+  // For low carb / keto, carbs are capped at 40 g and the rest comes from fat.
   const protein = Math.round(1.6 * weightKg)
-  const fat = Math.round((target * 0.25) / 9)
-  const carbs = Math.max(0, Math.round((target - protein * 4 - fat * 9) / 4))
+  let fat = Math.round((target * 0.25) / 9)
+  let carbs = Math.max(0, Math.round((target - protein * 4 - fat * 9) / 4))
+  if (form.diet === 'keto') {
+    carbs = 40
+    fat = Math.max(0, Math.round((target - protein * 4 - carbs * 4) / 9))
+  }
 
   // The real weekly change can be smaller than the chosen pace if the target was raised to the minimum.
   let dailyDifference = 0

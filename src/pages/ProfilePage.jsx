@@ -6,8 +6,10 @@ import Col from 'react-bootstrap/Col'
 import Container from 'react-bootstrap/Container'
 import Form from 'react-bootstrap/Form'
 import InputGroup from 'react-bootstrap/InputGroup'
-import ListGroup from 'react-bootstrap/ListGroup'
 import Row from 'react-bootstrap/Row'
+import ToggleButton from 'react-bootstrap/ToggleButton'
+import ToggleButtonGroup from 'react-bootstrap/ToggleButtonGroup'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   ACTIVITY_LEVELS,
   DIET_TYPES,
@@ -16,8 +18,7 @@ import {
   convertUnits,
   targetWeightError,
 } from '../utils/calories'
-
-const STORAGE_KEY = 'calorieTracker.profile'
+import { clearProfile, loadProfile, saveProfile } from '../utils/storage'
 
 const EMPTY_FORM = {
   name: '',
@@ -39,25 +40,16 @@ const EMPTY_FORM = {
 
 const GOALS = [
   { value: 'lose', label: 'Lose weight' },
-  { value: 'maintain', label: 'Maintain weight' },
+  { value: 'maintain', label: 'Maintain' },
   { value: 'gain', label: 'Gain weight' },
 ]
-
-// Reads the saved profile from the browser. Returns null if there is none.
-function loadSaved() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY))
-  } catch {
-    return null
-  }
-}
 
 // A number input with a unit label and an error message.
 function NumberField({ id, label, unit, value, onChange, min, max, step = 1, required = true, error, isInvalid, help }) {
   return (
     <Form.Group controlId={id}>
       <Form.Label>
-        {label} {!required && <span className="text-muted">(optional)</span>}
+        {label} {!required && <span className="text-muted fw-normal">(optional)</span>}
       </Form.Label>
       <InputGroup hasValidation>
         <Form.Control
@@ -79,11 +71,20 @@ function NumberField({ id, label, unit, value, onChange, min, max, step = 1, req
   )
 }
 
+// A numbered heading for each form section.
+function SectionTitle({ number, children }) {
+  return (
+    <h2 className="section-title">
+      <span className="section-number">{number}</span> {children}
+    </h2>
+  )
+}
+
 function ProfilePage() {
-  const [form, setForm] = useState(() => loadSaved()?.form ?? EMPTY_FORM)
-  const [plan, setPlan] = useState(() => loadSaved()?.plan ?? null)
+  const navigate = useNavigate()
+  const [form, setForm] = useState(() => loadProfile()?.form ?? EMPTY_FORM)
+  const [hasPlan, setHasPlan] = useState(() => Boolean(loadProfile()?.plan))
   const [validated, setValidated] = useState(false)
-  const [isStale, setIsStale] = useState(false)
 
   const metric = form.units === 'metric'
   const weightUnit = metric ? 'kg' : 'lb'
@@ -91,72 +92,67 @@ function ProfilePage() {
   const weightError = `Enter a weight between ${weightRange.min} and ${weightRange.max} ${weightUnit}.`
   const targetError = targetWeightError(form)
 
-  const update = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }))
-    if (plan) setIsStale(true)
-  }
-
-  const changeUnits = (units) => {
-    setForm((prev) => convertUnits(prev, units))
-    if (plan) setIsStale(true)
-  }
+  const update = (field, value) => setForm((prev) => ({ ...prev, [field]: value }))
+  const changeUnits = (units) => setForm((prev) => convertUnits(prev, units))
 
   const handleSubmit = (e) => {
     e.preventDefault()
     setValidated(true)
-    if (!e.currentTarget.checkValidity() || targetError) return
-
-    const newPlan = calculatePlan(form)
-    setPlan(newPlan)
-    setIsStale(false)
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ form, plan: newPlan }))
-    } catch {
-      // Saving is optional, so the page still works if storage is blocked.
+    if (!e.currentTarget.checkValidity() || targetError) {
+      // Scroll to the first field with an error.
+      e.currentTarget.querySelector(':invalid, .is-invalid')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
     }
+    saveProfile({ form, plan: calculatePlan(form) })
+    navigate('/plan')
   }
 
   const handleReset = () => {
     setForm(EMPTY_FORM)
-    setPlan(null)
     setValidated(false)
-    setIsStale(false)
-    try {
-      localStorage.removeItem(STORAGE_KEY)
-    } catch {
-      // Nothing to clear.
-    }
+    setHasPlan(false)
+    clearProfile()
   }
 
   return (
-    <>
-      <header className="page-header">
+    <div className="page">
+      <header className="hero">
         <Container>
-          <h1 className="h3 mb-1">Calorie Tracker</h1>
-          <p className="text-muted mb-0">
-            Tell us about yourself and we&apos;ll estimate how many calories you need each day.
+          <p className="hero-kicker">Step 1 of 2</p>
+          <h1 className="hero-title">Set up your profile</h1>
+          <p className="hero-text">
+            Tell us a bit about yourself and we&apos;ll build a daily calorie target and meal plan for you.
           </p>
         </Container>
       </header>
 
-      <Container className="py-4">
-        <Row className="g-4">
-          <Col lg={7}>
+      <Container className="page-body pb-5">
+        <Row>
+          <Col lg={9} xl={8} className="mx-auto">
+            {hasPlan && (
+              <Alert variant="success" className="section-card">
+                You already have a plan. Change anything below and save to update it, or{' '}
+                <Alert.Link as={Link} to="/plan">
+                  go to My Plan
+                </Alert.Link>
+                .
+              </Alert>
+            )}
+
             <Form noValidate validated={validated} onSubmit={handleSubmit}>
-              {/* About you */}
-              <Card className="mb-3">
-                <Card.Header as="h2" className="h6 mb-0">
-                  About you
-                </Card.Header>
+              {/* 1. About you */}
+              <Card className="section-card mb-4">
                 <Card.Body>
+                  <SectionTitle number={1}>About you</SectionTitle>
                   <Row className="g-3">
                     <Col sm={6}>
                       <Form.Group controlId="name">
                         <Form.Label>
-                          Name <span className="text-muted">(optional)</span>
+                          Name <span className="text-muted fw-normal">(optional)</span>
                         </Form.Label>
                         <Form.Control
                           type="text"
+                          placeholder="e.g. Rodrigo"
                           maxLength={40}
                           value={form.name}
                           onChange={(e) => update('name', e.target.value)}
@@ -176,7 +172,10 @@ function ProfilePage() {
                       />
                     </Col>
                     <Col xs={12}>
-                      <Form.Label className="d-block mb-1">Sex</Form.Label>
+                      <Form.Label className="d-block">Sex</Form.Label>
+                      <Form.Text muted className="d-block mb-2">
+                        Used by the calorie formula, since men and women burn calories at different rates.
+                      </Form.Text>
                       <Form.Check
                         inline
                         type="radio"
@@ -198,40 +197,24 @@ function ProfilePage() {
                         onChange={() => update('sex', 'female')}
                       />
                       {validated && !form.sex && <div className="invalid-feedback d-block">Choose one.</div>}
-                      <Form.Text muted className="d-block">
-                        Used by the calorie formula.
-                      </Form.Text>
                     </Col>
                   </Row>
                 </Card.Body>
               </Card>
 
-              {/* Body measurements */}
-              <Card className="mb-3">
-                <Card.Header as="h2" className="h6 mb-0">
-                  Body measurements
-                </Card.Header>
+              {/* 2. Body measurements */}
+              <Card className="section-card mb-4">
                 <Card.Body>
-                  <div className="mb-3">
-                    <Form.Label className="d-block mb-1">Units</Form.Label>
-                    <Form.Check
-                      inline
-                      type="radio"
-                      id="units-metric"
-                      name="units"
-                      label="Metric (kg, cm)"
-                      checked={metric}
-                      onChange={() => changeUnits('metric')}
-                    />
-                    <Form.Check
-                      inline
-                      type="radio"
-                      id="units-imperial"
-                      name="units"
-                      label="Imperial (lb, ft)"
-                      checked={!metric}
-                      onChange={() => changeUnits('imperial')}
-                    />
+                  <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <SectionTitle number={2}>Body measurements</SectionTitle>
+                    <ToggleButtonGroup type="radio" name="units" value={form.units} onChange={changeUnits} size="sm">
+                      <ToggleButton id="units-metric" value="metric" variant="outline-success">
+                        Metric
+                      </ToggleButton>
+                      <ToggleButton id="units-imperial" value="imperial" variant="outline-success">
+                        Imperial
+                      </ToggleButton>
+                    </ToggleButtonGroup>
                   </div>
                   <Row className="g-3">
                     {metric ? (
@@ -308,101 +291,99 @@ function ProfilePage() {
                         step={0.1}
                         required={false}
                         error="Enter a percentage between 5 and 60."
-                        help="Leave blank if you don't know it."
+                        help="Leave blank if you don't know it. If you add it, the estimate is more accurate."
                       />
                     </Col>
                   </Row>
                 </Card.Body>
               </Card>
 
-              {/* Activity */}
-              <Card className="mb-3">
-                <Card.Header as="h2" className="h6 mb-0">
-                  Activity level
-                </Card.Header>
+              {/* 3. Activity */}
+              <Card className="section-card mb-4">
                 <Card.Body>
-                  <p className="text-muted small mb-2">Pick the one that matches a typical week, including your job.</p>
-                  {ACTIVITY_LEVELS.map((level, i) => (
-                    <Form.Check
-                      key={level.value}
-                      type="radio"
-                      id={`activity-${level.value}`}
-                      name="activity"
-                      className="mb-2"
-                      required
-                      checked={form.activity === level.value}
-                      onChange={() => update('activity', level.value)}
-                      label={
-                        <>
-                          {level.label} <span className="text-muted">({level.description.toLowerCase()})</span>
-                        </>
-                      }
-                      feedback={i === ACTIVITY_LEVELS.length - 1 ? 'Choose an activity level.' : undefined}
-                      feedbackType="invalid"
-                    />
-                  ))}
+                  <SectionTitle number={3}>Activity level</SectionTitle>
+                  <p className="text-muted small">Pick the one that matches a typical week, including your job.</p>
+                  <div className="d-grid gap-2">
+                    {ACTIVITY_LEVELS.map((level, i) => (
+                      <Form.Check
+                        key={level.value}
+                        type="radio"
+                        id={`activity-${level.value}`}
+                        name="activity"
+                        className={`choice ${form.activity === level.value ? 'choice-selected' : ''}`}
+                        required
+                        checked={form.activity === level.value}
+                        onChange={() => update('activity', level.value)}
+                        label={
+                          <>
+                            <span className="fw-semibold">{level.label}</span>
+                            <span className="d-block text-muted small">{level.description}</span>
+                          </>
+                        }
+                        feedback={i === ACTIVITY_LEVELS.length - 1 ? 'Choose an activity level.' : undefined}
+                        feedbackType="invalid"
+                      />
+                    ))}
+                  </div>
                 </Card.Body>
               </Card>
 
-              {/* Goal */}
-              <Card className="mb-3">
-                <Card.Header as="h2" className="h6 mb-0">
-                  Your goal
-                </Card.Header>
+              {/* 4. Goal */}
+              <Card className="section-card mb-4">
                 <Card.Body>
-                  <Row className="g-3">
-                    <Col sm={form.goal === 'maintain' ? 12 : 4}>
-                      <Form.Group controlId="goal">
-                        <Form.Label>Goal</Form.Label>
-                        <Form.Select value={form.goal} onChange={(e) => update('goal', e.target.value)}>
-                          {GOALS.map((g) => (
-                            <option key={g.value} value={g.value}>
-                              {g.label}
-                            </option>
-                          ))}
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    {form.goal !== 'maintain' && (
-                      <>
-                        <Col sm={4}>
-                          <NumberField
-                            id="targetWeight"
-                            label="Target weight"
-                            unit={weightUnit}
-                            value={form.targetWeight}
-                            onChange={(v) => update('targetWeight', v)}
-                            step={0.1}
-                            {...weightRange}
-                            required={false}
-                            isInvalid={validated && Boolean(targetError)}
-                            error={targetError ?? weightError}
-                          />
-                        </Col>
-                        <Col sm={4}>
-                          <Form.Group controlId="pace">
-                            <Form.Label>Pace per week</Form.Label>
-                            <Form.Select value={form.pace} onChange={(e) => update('pace', e.target.value)}>
-                              {PACE_OPTIONS.map((p, i) => (
-                                <option key={p.label} value={i}>
-                                  {metric ? p.kg : p.lb} {weightUnit} ({p.label.toLowerCase()})
-                                </option>
-                              ))}
-                            </Form.Select>
-                          </Form.Group>
-                        </Col>
-                      </>
-                    )}
-                  </Row>
+                  <SectionTitle number={4}>Your goal</SectionTitle>
+                  <ToggleButtonGroup
+                    type="radio"
+                    name="goal"
+                    value={form.goal}
+                    onChange={(v) => update('goal', v)}
+                    className="w-100 mb-3"
+                  >
+                    {GOALS.map((g) => (
+                      <ToggleButton key={g.value} id={`goal-${g.value}`} value={g.value} variant="outline-success">
+                        {g.label}
+                      </ToggleButton>
+                    ))}
+                  </ToggleButtonGroup>
+
+                  {form.goal !== 'maintain' && (
+                    <Row className="g-3">
+                      <Col sm={6}>
+                        <NumberField
+                          id="targetWeight"
+                          label="Target weight"
+                          unit={weightUnit}
+                          value={form.targetWeight}
+                          onChange={(v) => update('targetWeight', v)}
+                          step={0.1}
+                          {...weightRange}
+                          required={false}
+                          isInvalid={validated && Boolean(targetError)}
+                          error={targetError ?? weightError}
+                        />
+                      </Col>
+                      <Col sm={6}>
+                        <Form.Group controlId="pace">
+                          <Form.Label>Pace</Form.Label>
+                          <Form.Select value={form.pace} onChange={(e) => update('pace', e.target.value)}>
+                            {PACE_OPTIONS.map((p, i) => (
+                              <option key={p.label} value={i}>
+                                {p.label}: {metric ? p.kg : p.lb} {weightUnit} per week
+                              </option>
+                            ))}
+                          </Form.Select>
+                          <Form.Text muted>Slower changes are easier to keep up.</Form.Text>
+                        </Form.Group>
+                      </Col>
+                    </Row>
+                  )}
                 </Card.Body>
               </Card>
 
-              {/* Eating habits */}
-              <Card className="mb-3">
-                <Card.Header as="h2" className="h6 mb-0">
-                  Eating habits
-                </Card.Header>
+              {/* 5. Eating habits */}
+              <Card className="section-card mb-4">
                 <Card.Body>
+                  <SectionTitle number={5}>Eating habits</SectionTitle>
                   <Row className="g-3">
                     <Col sm={6}>
                       <Form.Group controlId="diet">
@@ -414,6 +395,7 @@ function ProfilePage() {
                             </option>
                           ))}
                         </Form.Select>
+                        <Form.Text muted>Your recommended meals will follow this.</Form.Text>
                       </Form.Group>
                     </Col>
                     <Col sm={6}>
@@ -422,10 +404,11 @@ function ProfilePage() {
                         <Form.Select value={form.meals} onChange={(e) => update('meals', e.target.value)}>
                           {[2, 3, 4, 5, 6].map((n) => (
                             <option key={n} value={n}>
-                              {n}
+                              {n} meals
                             </option>
                           ))}
                         </Form.Select>
+                        <Form.Text muted>4 or more adds snacks.</Form.Text>
                       </Form.Group>
                     </Col>
                   </Row>
@@ -433,111 +416,18 @@ function ProfilePage() {
               </Card>
 
               <div className="d-flex gap-2">
-                <Button type="submit" variant="primary">
-                  {plan ? 'Recalculate' : 'Calculate'}
+                <Button type="submit" variant="success" size="lg" className="flex-grow-1">
+                  {hasPlan ? 'Update my plan' : 'Create my plan'} →
                 </Button>
-                <Button type="button" variant="outline-secondary" onClick={handleReset}>
+                <Button type="button" variant="outline-secondary" size="lg" onClick={handleReset}>
                   Reset
                 </Button>
               </div>
             </Form>
           </Col>
-
-          <Col lg={5}>
-            <div className="results-sticky">
-              <Results plan={plan} isStale={isStale} />
-            </div>
-          </Col>
         </Row>
       </Container>
-    </>
-  )
-}
-
-function Results({ plan, isStale }) {
-  if (!plan) {
-    return (
-      <Card>
-        <Card.Header as="h2" className="h6 mb-0">
-          Results
-        </Card.Header>
-        <Card.Body className="text-muted">Fill in the form and press Calculate to see your daily target.</Card.Body>
-      </Card>
-    )
-  }
-
-  const unit = plan.units === 'metric' ? 'kg' : 'lb'
-  let goalText = {
-    lose: `${plan.dailyDifference} kcal less than maintenance, to lose about ${plan.weeklyChange} ${unit} a week.`,
-    gain: `${plan.dailyDifference} kcal more than maintenance, to gain about ${plan.weeklyChange} ${unit} a week.`,
-    maintain: 'Eat about this much to keep your current weight.',
-  }[plan.goal]
-  if (plan.goal === 'lose' && plan.dailyDifference === 0) {
-    goalText = 'Your maintenance calories are already near the minimum, so this target will not create a deficit.'
-  }
-
-  return (
-    <Card>
-      <Card.Header as="h2" className="h6 mb-0">
-        {plan.name ? `Results for ${plan.name}` : 'Results'}
-      </Card.Header>
-      <Card.Body>
-        {isStale && (
-          <Alert variant="warning" className="py-2 small">
-            You changed the form. Press Recalculate to update these numbers.
-          </Alert>
-        )}
-        <p className="text-muted mb-0">Daily target</p>
-        <p className="display-6 fw-bold mb-1">{plan.target.toLocaleString()} kcal</p>
-        <p>{goalText}</p>
-
-        {plan.raisedToMinimum && (
-          <Alert variant="info" className="small">
-            Your target was raised to {plan.minimum.toLocaleString()} kcal, a common minimum for eating without a
-            doctor&apos;s supervision, so the change will be slower than the pace you picked.
-          </Alert>
-        )}
-
-        <ListGroup className="mb-3">
-          <ListGroup.Item className="d-flex justify-content-between">
-            <span>Maintenance</span>
-            <span>{plan.maintenance.toLocaleString()} kcal</span>
-          </ListGroup.Item>
-          <ListGroup.Item className="d-flex justify-content-between">
-            <span>Resting (BMR)</span>
-            <span>{plan.bmr.toLocaleString()} kcal</span>
-          </ListGroup.Item>
-          {plan.weeksToTarget && (
-            <ListGroup.Item className="d-flex justify-content-between">
-              <span>
-                Time to reach {plan.targetWeight} {unit}
-              </span>
-              <span>about {plan.weeksToTarget} weeks</span>
-            </ListGroup.Item>
-          )}
-        </ListGroup>
-
-        <h3 className="h6">Suggested macros</h3>
-        <ListGroup className="mb-3">
-          <ListGroup.Item className="d-flex justify-content-between">
-            <span>Protein</span>
-            <span>{plan.macros.protein} g</span>
-          </ListGroup.Item>
-          <ListGroup.Item className="d-flex justify-content-between">
-            <span>Carbs</span>
-            <span>{plan.macros.carbs} g</span>
-          </ListGroup.Item>
-          <ListGroup.Item className="d-flex justify-content-between">
-            <span>Fat</span>
-            <span>{plan.macros.fat} g</span>
-          </ListGroup.Item>
-        </ListGroup>
-
-        <p className="text-muted small mb-0">
-          Estimated with the {plan.formula} formula. These are estimates, not medical advice.
-        </p>
-      </Card.Body>
-    </Card>
+    </div>
   )
 }
 
