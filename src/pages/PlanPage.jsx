@@ -12,6 +12,7 @@ import Row from 'react-bootstrap/Row'
 import { Link } from 'react-router-dom'
 import { FOODS, FOODS_BY_ID } from '../data/foods'
 import { buildMealPlan, describeIngredient, formatAmount, nutritionFor, totalNutrition } from '../utils/mealPlan'
+import { testFoodApi } from '../utils/foodApi'
 import { loadProfile, loadTodayLog, saveTodayLog } from '../utils/storage'
 
 const fmt = (n) => Math.round(n).toLocaleString()
@@ -170,7 +171,11 @@ function PlanContent({ form, plan }) {
                 <MacroBar label="Carbs" unit="g" current={eaten.carbs} target={plan.macros.carbs} kind="carbs" />
                 <MacroBar label="Protein" unit="g" current={eaten.protein} target={plan.macros.protein} kind="protein" />
                 <MacroBar label="Fat" unit="g" current={eaten.fat} target={plan.macros.fat} kind="fat" />
-                <p className="text-muted small mb-0 mt-3">The food log resets each day.</p>
+                <p className="text-muted small mb-3 mt-3">The food log resets each day.</p>
+                {/* Brian's test call to the USDA food database. Results show in the browser console. */}
+                <Button type="button" variant="outline-secondary" size="sm" onClick={testFoodApi}>
+                  Test call to database
+                </Button>
               </Card.Body>
             </Card>
           </Col>
