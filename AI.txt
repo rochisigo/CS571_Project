@@ -5,4 +5,8 @@ some styling. We had it set up, for example, different cards and the margins to 
 
 Once the architecture and styling was formatted to our liking, we then went in to implement a lot of the 
 logic in the project, things such as function calls. If there was a bug, we used AI to help diagnose
-the issue to easily fix it. 
+the issue to easily fix it.
+
+Complex functionalities, such as the progression bars, were also implemented using AI.
+Lastly, we used it to implement the list of recommended meals by making it doing a search thorugh different
+databases.
