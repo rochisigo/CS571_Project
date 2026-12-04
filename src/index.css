@@ -223,22 +223,20 @@ body {
   font-size: 0.85rem;
 }
 
-/* Food search */
-.suggestions {
-  position: absolute;
-  left: calc(var(--bs-gutter-x) * 0.5);
-  right: calc(var(--bs-gutter-x) * 0.5);
-  top: 100%;
-  z-index: 10;
-  margin-top: 0.25rem;
+/* Food search results */
+.food-result-card {
+  border-color: #dfe7e1;
+  transition: border-color 0.15s, background-color 0.15s;
 }
 
-.suggestions-empty {
-  background: #fff;
-  border: 1px solid #dee2e6;
-  border-radius: 0.375rem;
-  padding: 0.6rem 0.9rem;
-  color: #6c757d;
+.food-result-selected {
+  border-color: #157347;
+  background: #eef9f2;
+}
+
+.food-search-results {
+  max-height: 65vh;
+  overflow-y: auto;
 }
 
 .empty-log {

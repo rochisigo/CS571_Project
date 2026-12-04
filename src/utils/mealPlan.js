@@ -21,10 +21,14 @@ const DIET_EXCLUDES = {
   keto: [],
 }
 
+function getFood(foodOrId) {
+  return typeof foodOrId === 'string' ? FOODS_BY_ID[foodOrId] : foodOrId
+}
+
 // Calories, protein, carbs and fat for an amount of one food.
-export function nutritionFor(foodId, grams) {
-  const food = FOODS_BY_ID[foodId]
-  const factor = grams / 100
+export function nutritionFor(foodOrId, amount) {
+  const food = getFood(foodOrId)
+  const factor = amount / 100
   return {
     kcal: food.kcal * factor,
     protein: food.protein * factor,
@@ -37,7 +41,7 @@ export function nutritionFor(foodId, grams) {
 export function totalNutrition(items) {
   return items.reduce(
     (sum, item) => {
-      const n = nutritionFor(item.foodId, item.grams)
+      const n = nutritionFor(item.food ?? item.foodId, item.grams)
       return {
         kcal: sum.kcal + n.kcal,
         protein: sum.protein + n.protein,
@@ -51,7 +55,7 @@ export function totalNutrition(items) {
 
 // "2 eggs" or "70 g rolled oats": an amount plus a short food name, for ingredient lists.
 export function describeIngredient(foodId, grams) {
-  const food = FOODS_BY_ID[foodId]
+  const food = getFood(foodId)
   if (food.unit) return formatAmount(foodId, grams)
   const shortName = food.name.split(',')[0].replace(/\s*\(.*\)/, '').toLowerCase()
   return `${Math.round(grams)} g ${shortName}`
@@ -59,7 +63,11 @@ export function describeIngredient(foodId, grams) {
 
 // "2 eggs", "1.5 bananas" or "120 g", depending on the food.
 export function formatAmount(foodId, grams) {
-  const food = FOODS_BY_ID[foodId]
+  const food = getFood(foodId)
+  if (food.quantityUnit) {
+    const amount = Math.round(grams * 10) / 10
+    return `${amount} ${food.quantityUnit}`
+  }
   if (food.unit) {
     const count = Math.round((grams / food.unit.grams) * 10) / 10
     return `${count} ${count === 1 ? food.unit.singular : food.unit.plural}`

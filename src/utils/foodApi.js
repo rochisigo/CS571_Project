@@ -12,3 +12,17 @@ export async function testFoodApi() {
     console.error('Food API request failed:', error)
   }
 }
+
+// Uses the given query to search the database for the food. Returns a list of available foods.
+export async function searchFoodApi(query) {
+  if (!key) throw new Error('VITE_USDA_API_KEY is not configured.')
+
+  const params = new URLSearchParams({ api_key: key, query })
+  const res = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?${params}`)
+
+  if (!res.ok) throw new Error(`Food search failed: ${res.status}`)
+
+  const data = await res.json()
+  if (!Array.isArray(data.foods)) throw new Error('Food search returned an invalid response.')
+  return data.foods
+}

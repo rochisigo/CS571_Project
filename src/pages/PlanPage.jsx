@@ -7,15 +7,62 @@ import Col from 'react-bootstrap/Col'
 import Container from 'react-bootstrap/Container'
 import Form from 'react-bootstrap/Form'
 import ListGroup from 'react-bootstrap/ListGroup'
+import Modal from 'react-bootstrap/Modal'
 import ProgressBar from 'react-bootstrap/ProgressBar'
 import Row from 'react-bootstrap/Row'
 import { Link } from 'react-router-dom'
-import { FOODS, FOODS_BY_ID } from '../data/foods'
+import { FOODS_BY_ID } from '../data/foods'
 import { buildMealPlan, describeIngredient, formatAmount, nutritionFor, totalNutrition } from '../utils/mealPlan'
-import { testFoodApi } from '../utils/foodApi'
+import { searchFoodApi, testFoodApi } from '../utils/foodApi'
 import { loadProfile, loadTodayLog, saveTodayLog } from '../utils/storage'
 
 const fmt = (n) => Math.round(n).toLocaleString()
+
+function toSearchResult(food) {
+  const foodId = `usda-${food.fdcId}`
+  let quantityUnit = 'g'
+  let nutritionScale = 1
+
+  if (/branded/i.test(food.dataType ?? '')) {
+    const servingSize = Number(food.servingSize)
+    const servingUnit = food.servingSizeUnit?.trim().toLowerCase()
+    if (!Number.isFinite(servingSize) || servingSize <= 0) return null
+
+    if (['g', 'gram', 'grams'].includes(servingUnit)) {
+      nutritionScale = 100 / servingSize
+    } else if (['ml', 'milliliter', 'milliliters'].includes(servingUnit)) {
+      quantityUnit = 'mL'
+      nutritionScale = 100 / servingSize
+    } else if (['oz', 'ounce', 'ounces'].includes(servingUnit)) {
+      nutritionScale = 100 / (servingSize * 28.3495)
+    } else if (['fl oz', 'fluid ounce', 'fluid ounces'].includes(servingUnit)) {
+      quantityUnit = 'mL'
+      nutritionScale = 100 / (servingSize * 29.5735)
+    } else {
+      return null
+    }
+  }
+
+  const nutrientValue = (number, name) => {
+    const nutrient = food.foodNutrients?.find(
+      (item) => String(item.nutrientNumber) === number || item.nutrientName === name,
+    )
+    return Number(nutrient?.value ?? 0) * nutritionScale
+  }
+
+  return {
+    foodId,
+    food: {
+      id: foodId,
+      name: food.description,
+      kcal: nutrientValue('1008', 'Energy'),
+      protein: nutrientValue('1003', 'Protein'),
+      carbs: nutrientValue('1005', 'Carbohydrate, by difference'),
+      fat: nutrientValue('1004', 'Total lipid (fat)'),
+      quantityUnit,
+    },
+  }
+}
 
 function PlanPage() {
   const [profile] = useState(() => loadProfile())
@@ -122,7 +169,7 @@ function PlanContent({ form, plan }) {
           <Col lg={7}>
             <Card className="section-card h-100">
               <Card.Body>
-                <AddFoodForm onAdd={(foodId, grams) => addToLog([{ foodId, grams }])} />
+                <AddFoodForm onAdd={addToLog} />
                 <div className="d-flex justify-content-between align-items-center mt-4 mb-2">
                   <h3 className="h6 fw-bold mb-0">Today&apos;s food</h3>
                   {log.length > 0 && (
@@ -141,17 +188,21 @@ function PlanContent({ form, plan }) {
                     {log.map((item) => (
                       <ListGroup.Item key={item.id} className="d-flex align-items-center gap-3">
                         <div className="flex-grow-1">
-                          <div className="fw-semibold">{FOODS_BY_ID[item.foodId].name}</div>
-                          <div className="text-muted small">{formatAmount(item.foodId, item.grams)}</div>
+                          <div className="fw-semibold">{(item.food ?? FOODS_BY_ID[item.foodId]).name}</div>
+                          <div className="text-muted small">
+                            {formatAmount(item.food ?? item.foodId, item.grams)}
+                          </div>
                         </div>
                         <div className="text-end small">
-                          <div className="fw-semibold">{fmt(nutritionFor(item.foodId, item.grams).kcal)} kcal</div>
+                          <div className="fw-semibold">
+                            {fmt(nutritionFor(item.food ?? item.foodId, item.grams).kcal)} kcal
+                          </div>
                         </div>
                         <Button
                           variant="outline-danger"
                           size="sm"
                           className="remove-btn"
-                          aria-label={`Remove ${FOODS_BY_ID[item.foodId].name}`}
+                          aria-label={`Remove ${(item.food ?? FOODS_BY_ID[item.foodId]).name}`}
                           onClick={() => updateLog(log.filter((x) => x.id !== item.id))}
                         >
                           ×
@@ -172,10 +223,6 @@ function PlanContent({ form, plan }) {
                 <MacroBar label="Protein" unit="g" current={eaten.protein} target={plan.macros.protein} kind="protein" />
                 <MacroBar label="Fat" unit="g" current={eaten.fat} target={plan.macros.fat} kind="fat" />
                 <p className="text-muted small mb-3 mt-3">The food log resets each day.</p>
-                {/* Brian's test call to the USDA food database. Results show in the browser console. */}
-                <Button type="button" variant="outline-secondary" size="sm" onClick={testFoodApi}>
-                  Test call to database
-                </Button>
               </Card.Body>
             </Card>
           </Col>
@@ -292,119 +339,150 @@ function MealCard({ meal, onLog }) {
   )
 }
 
-// Food search with suggestions, a servings box and an Add button.
+// Food search results are added to the log only after selection in the modal.
 function AddFoodForm({ onAdd }) {
   const [query, setQuery] = useState('')
-  const [foodId, setFoodId] = useState(null)
-  const [servings, setServings] = useState('1')
-  const [open, setOpen] = useState(false)
+  const [results, setResults] = useState([])
+  const [selected, setSelected] = useState({})
+  const [quantities, setQuantities] = useState({})
+  const [showResults, setShowResults] = useState(false)
   const [error, setError] = useState(null)
+  const [isSearching, setIsSearching] = useState(false)
 
-  const search = query.trim().toLowerCase()
-  const matches = search ? FOODS.filter((f) => f.name.toLowerCase().includes(search)).slice(0, 6) : []
-  const food = foodId ? FOODS_BY_ID[foodId] : null
+  const handleSearch = async (e) => {
+    e.preventDefault()
+    const search = query.trim()
+    if (!search) return
 
-  const choose = (f) => {
-    setFoodId(f.id)
-    setQuery(f.name)
-    setOpen(false)
+    setShowResults(true)
+    setIsSearching(true)
+    setResults([])
+    setSelected({})
+    setQuantities({})
     setError(null)
+    try {
+      const matches = (await searchFoodApi(search)).map(toSearchResult).filter(Boolean)
+      setResults(matches)
+      setQuantities(Object.fromEntries(matches.map(({ foodId }) => [foodId, '100'])))
+    } catch (searchError) {
+      setError(searchError instanceof Error ? searchError.message : 'Food search failed.')
+    } finally {
+      setIsSearching(false)
+    }
   }
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    const chosen = food ?? (matches.length === 1 ? matches[0] : null)
-    const amount = Number(servings)
-    if (!chosen) {
-      setError('Pick a food from the suggestions.')
+  const handleAdd = () => {
+    const selectedIds = Object.keys(selected).filter((foodId) => selected[foodId])
+    const items = selectedIds.map((foodId) => ({
+      ...results.find((result) => result.foodId === foodId),
+      grams: Number(quantities[foodId]),
+    }))
+    if (items.length === 0) {
+      setError('Select at least one food to add.')
       return
     }
-    if (!(amount > 0) || amount > 20) {
-      setError('Enter between 0.25 and 20 servings.')
+
+    if (items.some((item) => !Number.isFinite(item.grams) || item.grams <= 0)) {
+      setError('Enter a quantity greater than 0 g for each selected food.')
       return
     }
-    onAdd(chosen.id, amount * chosen.serving.grams)
+
+    onAdd(items)
     setQuery('')
-    setFoodId(null)
-    setServings('1')
+    setResults([])
+    setSelected({})
+    setQuantities({})
     setError(null)
+    setShowResults(false)
   }
 
   return (
-    <Form onSubmit={handleSubmit} noValidate>
-      <Row className="g-2 align-items-end">
-        <Col sm={7} className="position-relative">
-          <Form.Label htmlFor="food-search">Add a food</Form.Label>
-          <Form.Control
-            id="food-search"
-            type="search"
-            placeholder="Search, e.g. banana, rice, chicken"
-            autoComplete="off"
-            value={query}
-            isInvalid={Boolean(error) && !food}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setFoodId(null)
-              setOpen(true)
-            }}
-            onFocus={() => setOpen(true)}
-            onBlur={() => setOpen(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && open && !food && matches.length > 0) {
-                e.preventDefault()
-                choose(matches[0])
-              }
-              if (e.key === 'Escape') setOpen(false)
-            }}
-          />
-          {open && matches.length > 0 && (
-            <ListGroup className="suggestions shadow">
-              {matches.map((f) => (
-                <ListGroup.Item
-                  key={f.id}
-                  action
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(f)}
-                  className="d-flex justify-content-between"
-                >
-                  <span>{f.name}</span>
-                  <span className="text-muted small">
-                    {fmt((f.kcal * f.serving.grams) / 100)} kcal / {f.serving.label}
-                  </span>
-                </ListGroup.Item>
-              ))}
-            </ListGroup>
+    <>
+      <Form onSubmit={handleSearch}>
+        <Row className="g-2 align-items-end">
+          <Col sm={9}>
+            <Form.Label htmlFor="food-search">Add a food</Form.Label>
+            <Form.Control
+              id="food-search"
+              type="search"
+              placeholder="Search, e.g. banana, rice, chicken"
+              autoComplete="off"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </Col>
+          <Col sm={3}>
+            <Button type="submit" variant="success" className="w-100" disabled={!query.trim() || isSearching}>
+              {isSearching ? 'Searching…' : 'Search'}
+            </Button>
+          </Col>
+        </Row>
+      </Form>
+
+      <Modal show={showResults} onHide={() => setShowResults(false)} size="lg" centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Search results</Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="food-search-results">
+          {isSearching ? (
+            <p className="text-muted mb-0" role="status">
+              Searching the food database…
+            </p>
+          ) : error && results.length === 0 ? null : results.length === 0 ? (
+            <p className="text-muted mb-0">No compatible foods match “{query}”. Try another search.</p>
+          ) : (
+            <Row className="g-3">
+              {results.map(({ foodId, food }) => {
+                const isSelected = Boolean(selected[foodId])
+                return (
+                  <Col key={foodId} md={6}>
+                    <Card className={`food-result-card h-100 ${isSelected ? 'food-result-selected' : ''}`}>
+                      <Card.Body>
+                        <Form.Check
+                          id={`food-result-${foodId}`}
+                          type="checkbox"
+                          checked={isSelected}
+                          label={food.name}
+                          onChange={(e) => {
+                            setSelected({ ...selected, [foodId]: e.target.checked })
+                            setError(null)
+                          }}
+                        />
+                        <div className="text-muted small mt-1 mb-3">
+                          {fmt(food.kcal)} kcal per 100 {food.quantityUnit}
+                        </div>
+                        <Form.Label htmlFor={`food-quantity-${foodId}`}>Quantity ({food.quantityUnit})</Form.Label>
+                        <Form.Control
+                          id={`food-quantity-${foodId}`}
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={quantities[foodId] ?? '100'}
+                          onChange={(e) => {
+                            setQuantities({ ...quantities, [foodId]: e.target.value })
+                            setSelected({ ...selected, [foodId]: true })
+                            setError(null)
+                          }}
+                        />
+                      </Card.Body>
+                    </Card>
+                  </Col>
+                )
+              })}
+            </Row>
           )}
-          {open && search && matches.length === 0 && (
-            <div className="suggestions suggestions-empty shadow">No foods match “{query}”.</div>
-          )}
-        </Col>
-        <Col xs={7} sm={3}>
-          <Form.Label htmlFor="servings">Servings</Form.Label>
-          <Form.Control
-            id="servings"
-            type="number"
-            min={0.25}
-            max={20}
-            step={0.25}
-            value={servings}
-            onChange={(e) => setServings(e.target.value)}
-          />
-        </Col>
-        <Col xs={5} sm={2}>
-          <Button type="submit" variant="success" className="w-100">
+          {error && <div className="text-danger small mt-3" role="alert">{error}</div>}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="outline-secondary" onClick={() => setShowResults(false)}>
+            Cancel
+          </Button>
+          <Button variant="success" onClick={handleAdd} disabled={results.length === 0}>
             Add
           </Button>
-        </Col>
-      </Row>
-      {error && <div className="text-danger small mt-1">{error}</div>}
-      {food && !error && (
-        <div className="text-muted small mt-1">
-          1 serving = {food.serving.label} ({food.serving.grams} g),{' '}
-          {fmt((food.kcal * food.serving.grams) / 100)} kcal
-        </div>
-      )}
-    </Form>
+        </Modal.Footer>
+      </Modal>
+    </>
   )
 }
 
